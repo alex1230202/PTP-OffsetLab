@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PTP OffsetLab · 时钟同步仿真台</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f9;margin:0;color:#172f46;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;--blue:#354db7;--teal:#00796a;--red:#c64c26}
+main{max-width:1280px;margin:auto;padding:24px 3.5% 50px}header,section,.flex,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:1px solid #d7dfe8}header b{font-size:20px;letter-spacing:-.6px}header b:before{content:"";display:inline-block;width:19px;height:19px;border:4px solid var(--blue);border-radius:50%;vertical-align:-4px;margin-right:9px;background:linear-gradient(90deg,transparent 46%,#354db7 46% 56%,transparent 56%)}
+small,footer,p,.hint{color:#526780;font-size:13px}h1{font-size:clamp(24px,3vw,35px);margin:22px 0 0;letter-spacing:-.04em}h2{font-size:17px;margin:0}p{margin:6px 0 14px}button,select,input{font:inherit;accent-color:var(--blue);cursor:pointer}button,select{background:white;border:1px solid #ccd6e3;border-radius:8px;color:#193858;padding:7px 12px}button:hover,button.on{background:#253f94;color:white;border-color:#253f94}
+nav{justify-content:flex-start;gap:7px;margin:15px 0}article,aside,.card{background:white;border:1px solid #dee4ee;border-radius:15px;padding:19px;min-width:0}article{margin-top:15px}.grid{display:grid;grid-template-columns:minmax(0,1fr) 283px;gap:14px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}.metrics div{background:#f4f7fc;border-radius:9px;padding:10px 12px}.metrics b{display:block;font:600 clamp(18px,2.2vw,29px)/1.4 monospace;letter-spacing:-1px}.metrics div:first-child b{color:var(--red)}.metrics div:nth-child(2) b{color:var(--teal)}
+label{display:block;font-size:13px;margin-top:11px}output{float:right;font:600 13px monospace;color:var(--blue)}input[type=range]{width:100%;display:block;margin:8px 0}input[type=number]{padding:3px;width:88px;border:1px solid #bdcbd9;border-radius:5px}
+#chart{width:100%;display:block;touch-action:pan-y}.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}.legend b:before{content:"";background:currentColor;display:inline-block;width:15px;height:3px;vertical-align:middle;margin-right:5px}
+#probe{font:12px/1.6 monospace;color:#536780;min-height:24px}#insight{background:#edf2ff;color:#293f76;padding:12px 16px;border-radius:9px;margin:7px 0 0}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid #e4e9ef;text-align:right;padding:9px;white-space:nowrap}th{color:#536780;font-size:12px;font-weight:500}th:first-child,td:first-child{text-align:left}tr.chosen{background:#edf2ff}tbody tr:hover{background:#eef6f7}.scroll{overflow:auto}footer{padding:14px 0}a{color:var(--blue)}details{margin-top:14px}summary{cursor:pointer;font-weight:650}#res{padding:3px 10px}code{font-size:13px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}aside section{grid-column:1/-1}}@media(max-width:560px){main{padding:12px 10px}article,aside,.card{padding:12px}.metrics{gap:4px}.metrics div{padding:7px 5px}.metrics small{font-size:11px}.metrics b{font-size:17px}nav button{padding:5px 8px;font-size:13px}header small{display:none}td,th{padding:7px}.legend{gap:8px;font-size:12px}label{font-size:12px}output{font-size:12px}}
+</style>
+<main>
+<header><b>PTP OffsetLab</b><small>双时钟仿真　 /　E2E · One-step　 /　2 Hz</small><button id="export">导出本轮 CSV ↓</button></header>
+<h1>同步读数归零，时钟就准了吗？</h1>
+<p>用参考时钟复核从时钟的真实偏差。选择场景，或直接调整链路与振荡器参数。</p>
+<nav id="presets"></nav>
+<div class="grid"><div class="card">
+<section><h2>时钟偏差 · μs</h2><select id="method" aria-label="控制策略"></select></section>
+<div class="metrics" id="metrics"></div>
+<div class="legend"><b style="color:var(--red)">真实偏差</b><b style="color:var(--teal)">控制器读数</b><b style="color:var(--blue)">理论平衡点</b></div>
+<svg id="chart" role="img" aria-label="时钟真实偏差和控制器读数随时间变化曲线"></svg>
+<div id="probe"></div><div id="insight"></div></div>
+<aside><section><h2>实验参数</h2><button id="res">重置</button></section>
+<div id="inputs" style="display:contents"></div>
+<label><input id="outage" type="checkbox"> 80–100 s 断链，漂移增 6 ppm</label>
+<label><input id="reverse" type="checkbox"> 100 s 时固定时延差反向</label>
+<label>随机种子　<input type="number" id="seed" min="1" max="999999" value="101"></label>
+<label><input type="checkbox" id="zoom"> 放大最后 60 秒</label></aside></div>
+<article><section><h2>同一条链路，四种控制策略</h2><small>本轮 · 点选策略切换主图</small></section><div class="scroll" id="live"></div>
+<p>稳态窗口为 180–240 s。偏差保留正负号，P95 取真实偏差绝对值的第 95 百分位。进入 ±5 μs 且持续 10 秒才算恢复，断链或路径切换从 100 s 起算，其余场景从启动起算。</p></article>
+<article><section><h2>固定基准实验 · 每项 50 个种子</h2><select id="scenario" aria-label="基准场景"></select></section>
+<p>显示跨种子的中位数及 P95 的第 10–90 百分位范围。恢复时间只统计成功轮次，参数面板不会改写这组结果。</p><div id="bench" class="scroll"></div>
+<details open><summary>为什么路径不对称会留下偏差？</summary>
+<p>令 θ 为从时钟减参考时钟，Δ 为正向减反向时延。四时间戳估计值为 <code>[(t₂ − t₁) − (t₄ − t₃)] / 2 = θ + Δ / 2</code>，其中 θ 取两次从钟打戳的中点。若 Δ = 40 μs，普通 PI 把估计值调到零时，真实 θ 约为 −20 μs。外部校准需要独立取得时延差。路径改变时，旧校准可能扩大误差。</p>
+<p>P 只按偏差调频。PI 额外累积偏差来跟踪频差。门控 PI 拒绝往返时延突增的样本。校准 PI 在门控基础上扣除外部给定时延差的一半。丢包时保持上次频率修正，图中读数断开。所有数值来自软件仿真。</p></details></article>
+<footer>PTP OffsetLab · <a href="https://www.linuxptp.org/documentation/ptp4l/">LinuxPTP</a>　<a href="https://documentation.nokia.com/acg/24-3-2/books/basic_system_classic/c072-acg-ieee-1588-fp-td.html">四时间戳原理</a></footer></main>
+<script>
+/*MODEL*/
+const summary=/*SUMMARY*/;
+/*UI*/
+</script></html>

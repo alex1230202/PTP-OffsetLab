@@ -1,0 +1,12 @@
+{
+  "name": "ptp-offsetlab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Two-clock PTP simulation with independent truth, holdover, PDV and calibration experiments",
+  "engines": {"node": ">=18"},
+  "scripts": {
+    "build": "node batch.js && node figure.js",
+    "test": "node --test tests/model.test.js",
+    "verify": "npm run build && npm test && python3 tests/audit.py"
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "symmetric": {
+    "drift": 12,
+    "delta": 0,
+    "loss": 0.02,
+    "jitter": 1,
+    "queue": 0,
+    "outage": false,
+    "reverse": false,
+    "calibration": 0,
+    "initial": 80
+  },
+  "asymmetric": {
+    "drift": 12,
+    "delta": 40,
+    "loss": 0.02,
+    "jitter": 1,
+    "queue": 0,
+    "outage": false,
+    "reverse": false,
+    "calibration": 0,
+    "initial": 80
+  },
+  "calibrated": {
+    "drift": 12,
+    "delta": 40,
+    "loss": 0.02,
+    "jitter": 1,
+    "queue": 0,
+    "outage": false,
+    "reverse": false,
+    "calibration": 40,
+    "initial": 80
+  },
+  "holdover": {
+    "drift": 12,
+    "delta": 0,
+    "loss": 0.1,
+    "jitter": 1,
+    "queue": 0,
+    "outage": true,
+    "reverse": false,
+    "calibration": 0,
+    "initial": 80
+  },
+  "congestion": {
+    "drift": 12,
+    "delta": 0,
+    "loss": 0.05,
+    "jitter": 1,
+    "queue": 0.14,
+    "outage": false,
+    "reverse": false,
+    "calibration": 0,
+    "initial": 80
+  },
+  "combined": {
+    "drift": 12,
+    "delta": 40,
+    "loss": 0.1,
+    "jitter": 1,
+    "queue": 0.14,
+    "outage": true,
+    "reverse": false,
+    "calibration": 40,
+    "initial": 80
+  },
+  "reroute": {
+    "drift": 12,
+    "delta": 40,
+    "loss": 0.02,
+    "jitter": 1,
+    "queue": 0,
+    "outage": false,
+    "reverse": true,
+    "calibration": 40,
+    "initial": 80
+  }
+}

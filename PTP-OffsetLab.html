@@ -1,0 +1,567 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PTP OffsetLab · 时钟同步仿真台</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f9;margin:0;color:#172f46;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;--blue:#354db7;--teal:#00796a;--red:#c64c26}
+main{max-width:1280px;margin:auto;padding:24px 3.5% 50px}header,section,.flex,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:1px solid #d7dfe8}header b{font-size:20px;letter-spacing:-.6px}header b:before{content:"";display:inline-block;width:19px;height:19px;border:4px solid var(--blue);border-radius:50%;vertical-align:-4px;margin-right:9px;background:linear-gradient(90deg,transparent 46%,#354db7 46% 56%,transparent 56%)}
+small,footer,p,.hint{color:#526780;font-size:13px}h1{font-size:clamp(24px,3vw,35px);margin:22px 0 0;letter-spacing:-.04em}h2{font-size:17px;margin:0}p{margin:6px 0 14px}button,select,input{font:inherit;accent-color:var(--blue);cursor:pointer}button,select{background:white;border:1px solid #ccd6e3;border-radius:8px;color:#193858;padding:7px 12px}button:hover,button.on{background:#253f94;color:white;border-color:#253f94}
+nav{justify-content:flex-start;gap:7px;margin:15px 0}article,aside,.card{background:white;border:1px solid #dee4ee;border-radius:15px;padding:19px;min-width:0}article{margin-top:15px}.grid{display:grid;grid-template-columns:minmax(0,1fr) 283px;gap:14px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}.metrics div{background:#f4f7fc;border-radius:9px;padding:10px 12px}.metrics b{display:block;font:600 clamp(18px,2.2vw,29px)/1.4 monospace;letter-spacing:-1px}.metrics div:first-child b{color:var(--red)}.metrics div:nth-child(2) b{color:var(--teal)}
+label{display:block;font-size:13px;margin-top:11px}output{float:right;font:600 13px monospace;color:var(--blue)}input[type=range]{width:100%;display:block;margin:8px 0}input[type=number]{padding:3px;width:88px;border:1px solid #bdcbd9;border-radius:5px}
+#chart{width:100%;display:block;touch-action:pan-y}.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}.legend b:before{content:"";background:currentColor;display:inline-block;width:15px;height:3px;vertical-align:middle;margin-right:5px}
+#probe{font:12px/1.6 monospace;color:#536780;min-height:24px}#insight{background:#edf2ff;color:#293f76;padding:12px 16px;border-radius:9px;margin:7px 0 0}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid #e4e9ef;text-align:right;padding:9px;white-space:nowrap}th{color:#536780;font-size:12px;font-weight:500}th:first-child,td:first-child{text-align:left}tr.chosen{background:#edf2ff}tbody tr:hover{background:#eef6f7}.scroll{overflow:auto}footer{padding:14px 0}a{color:var(--blue)}details{margin-top:14px}summary{cursor:pointer;font-weight:650}#res{padding:3px 10px}code{font-size:13px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}aside section{grid-column:1/-1}}@media(max-width:560px){main{padding:12px 10px}article,aside,.card{padding:12px}.metrics{gap:4px}.metrics div{padding:7px 5px}.metrics small{font-size:11px}.metrics b{font-size:17px}nav button{padding:5px 8px;font-size:13px}header small{display:none}td,th{padding:7px}.legend{gap:8px;font-size:12px}label{font-size:12px}output{font-size:12px}}
+</style>
+<main>
+<header><b>PTP OffsetLab</b><small>双时钟仿真　 /　E2E · One-step　 /　2 Hz</small><button id="export">导出本轮 CSV ↓</button></header>
+<h1>同步读数归零，时钟就准了吗？</h1>
+<p>用参考时钟复核从时钟的真实偏差。选择场景，或直接调整链路与振荡器参数。</p>
+<nav id="presets"></nav>
+<div class="grid"><div class="card">
+<section><h2>时钟偏差 · μs</h2><select id="method" aria-label="控制策略"></select></section>
+<div class="metrics" id="metrics"></div>
+<div class="legend"><b style="color:var(--red)">真实偏差</b><b style="color:var(--teal)">控制器读数</b><b style="color:var(--blue)">理论平衡点</b></div>
+<svg id="chart" role="img" aria-label="时钟真实偏差和控制器读数随时间变化曲线"></svg>
+<div id="probe"></div><div id="insight"></div></div>
+<aside><section><h2>实验参数</h2><button id="res">重置</button></section>
+<div id="inputs" style="display:contents"></div>
+<label><input id="outage" type="checkbox"> 80–100 s 断链，漂移增 6 ppm</label>
+<label><input id="reverse" type="checkbox"> 100 s 时固定时延差反向</label>
+<label>随机种子　<input type="number" id="seed" min="1" max="999999" value="101"></label>
+<label><input type="checkbox" id="zoom"> 放大最后 60 秒</label></aside></div>
+<article><section><h2>同一条链路，四种控制策略</h2><small>本轮 · 点选策略切换主图</small></section><div class="scroll" id="live"></div>
+<p>稳态窗口为 180–240 s。偏差保留正负号，P95 取真实偏差绝对值的第 95 百分位。进入 ±5 μs 且持续 10 秒才算恢复，断链或路径切换从 100 s 起算，其余场景从启动起算。</p></article>
+<article><section><h2>固定基准实验 · 每项 50 个种子</h2><select id="scenario" aria-label="基准场景"></select></section>
+<p>显示跨种子的中位数及 P95 的第 10–90 百分位范围。恢复时间只统计成功轮次，参数面板不会改写这组结果。</p><div id="bench" class="scroll"></div>
+<details open><summary>为什么路径不对称会留下偏差？</summary>
+<p>令 θ 为从时钟减参考时钟，Δ 为正向减反向时延。四时间戳估计值为 <code>[(t₂ − t₁) − (t₄ − t₃)] / 2 = θ + Δ / 2</code>，其中 θ 取两次从钟打戳的中点。若 Δ = 40 μs，普通 PI 把估计值调到零时，真实 θ 约为 −20 μs。外部校准需要独立取得时延差。路径改变时，旧校准可能扩大误差。</p>
+<p>P 只按偏差调频。PI 额外累积偏差来跟踪频差。门控 PI 拒绝往返时延突增的样本。校准 PI 在门控基础上扣除外部给定时延差的一半。丢包时保持上次频率修正，图中读数断开。所有数值来自软件仿真。</p></details></article>
+<footer>PTP OffsetLab · <a href="https://www.linuxptp.org/documentation/ptp4l/">LinuxPTP</a>　<a href="https://documentation.nokia.com/acg/24-3-2/books/basic_system_classic/c072-acg-ieee-1588-fp-td.html">四时间戳原理</a></footer></main>
+<script>
+// All phase and delay values in us, time in s, rate in ppm = us/s.
+const OffsetLab = (() => {
+  const DT = 0.5,
+    N = 480,
+    APPLY = 0.01;
+  const strategies = ["P", "PI", "GatePI", "CalPI"];
+  const base = {
+    drift: 12,
+    delta: 40,
+    loss: 0.02,
+    jitter: 1,
+    queue: 0,
+    outage: false,
+    reverse: false,
+    calibration: 0,
+    initial: 80,
+  };
+  const scenarios = {
+    symmetric: { ...base, delta: 0 },
+    asymmetric: { ...base },
+    calibrated: { ...base, calibration: 40 },
+    holdover: { ...base, delta: 0, loss: 0.1, outage: true },
+    congestion: { ...base, delta: 0, queue: 0.14, loss: 0.05 },
+    combined: {
+      ...base,
+      queue: 0.14,
+      loss: 0.1,
+      outage: true,
+      calibration: 40,
+    },
+    reroute: { ...base, calibration: 40, reverse: true },
+  };
+  function random(seed) {
+    let z = seed >>> 0;
+    return () => {
+      z = (z + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(z ^ (z >>> 15), 1 | z);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function trace(c, seed) {
+    const rand = random(seed);
+    return Array.from({ length: N }, (_, i) => {
+      const t = i * DT,
+        change = c.reverse && t >= 100;
+      const d = (change ? -1 : 1) * c.delta;
+      const f = 200 + d / 2 + c.jitter * (2 * rand() - 1);
+      const b = 200 - d / 2 + c.jitter * (2 * rand() - 1);
+      const extra = rand() < c.queue,
+        size = 40 + rand() * 140;
+      // One-step Sync, Delay_Req and Delay_Resp must all arrive.
+      const mask = [1, 2, 4].reduce(
+        (v, bit) => v + (rand() < c.loss ? bit : 0),
+        0,
+      );
+      return {
+        t,
+        f: f + (extra ? size : 0),
+        b,
+        mask: c.outage && t >= 80 && t < 100 ? 7 : mask,
+        drift: c.drift + (c.outage && t >= 80 ? 6 : 0),
+      };
+    });
+  }
+  function measure(t1, t2, t3, t4) {
+    const a = t2 - t1,
+      b = t4 - t3;
+    return { raw: (a - b) / 2, rtt: a + b };
+  }
+  function controller(method, calibration) {
+    // No simulation truth, path delays, oscillator values or loss schedule.
+    const gated = method === "GatePI" || method === "CalPI";
+    let integral = 0,
+      trim = 0,
+      history = [];
+    return (obs) => {
+      if (!obs) return { trim, used: false, error: null };
+      const error = obs.raw - (method === "CalPI" ? calibration / 2 : 0);
+      const floor = Math.min(...history, obs.rtt);
+      history.push(obs.rtt);
+      if (history.length > 32) history.shift();
+      if (gated && obs.rtt > floor + 20) return { trim, used: false, error };
+      const next = method === "P" ? 0 : integral + 0.055 * DT * error;
+      const u = 0.45 * error + next;
+      if (Math.abs(u) <= 100 || u * error < 0) integral = next;
+      trim = -Math.max(-100, Math.min(100, 0.45 * error + integral));
+      return { trim, used: true, error };
+    };
+  }
+  function run(c, path, method) {
+    const servo = controller(method, c.calibration);
+    let phase = c.initial,
+      trim = 0;
+    return path.map(({ t, f, b, mask, drift }) => {
+      const oldRate = drift + trim;
+      const t1 = t * 1e6,
+        rx = t1 + f,
+        tx = rx + 300;
+      const t2 = rx + phase + (oldRate * f) / 1e6;
+      const t3 = tx + phase + (oldRate * (f + 300)) / 1e6;
+      const t4 = tx + b;
+      if (t4 - t1 >= APPLY * 1e6 || Math.min(f, b) <= 0)
+        throw Error("invalid delay");
+      const obs = mask ? null : measure(t1, t2, t3, t4);
+      const decision = servo(obs);
+      const row = {
+        t,
+        truth: phase,
+        raw: obs?.raw ?? null,
+        error: decision.error,
+        rtt: obs?.rtt ?? null,
+        used: +decision.used,
+        trim: decision.trim,
+        drift,
+        f,
+        b,
+        mask,
+        t1: mask ? null : t1,
+        t2: mask ? null : t2,
+        t3: mask ? null : t3,
+        t4: mask ? null : t4,
+      };
+      trim = decision.trim;
+      phase += oldRate * APPLY + (drift + trim) * (DT - APPLY);
+      return row;
+    });
+  }
+  function quantile(a, q) {
+    if (!a.length) return null;
+    const x = a.slice().sort((a, b) => a - b),
+      i = (x.length - 1) * q,
+      k = Math.floor(i);
+    return x[k] + (i - k) * (x[Math.min(k + 1, x.length - 1)] - x[k]);
+  }
+  const mean = (a) =>
+    a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  function recovery(rows, start) {
+    let count = 0;
+    for (const r of rows) {
+      if (r.t < start) continue;
+      count = Math.abs(r.truth) <= 5 ? count + 1 : 0;
+      if (count === 21) return r.t - 10 - start;
+    }
+    return null;
+  }
+  function metrics(c, rows) {
+    const last = rows.filter((r) => r.t >= 180);
+    const truth = last.map((r) => r.truth);
+    const good = last.filter((r) => r.used);
+    return {
+      bias: mean(truth),
+      p95: quantile(truth.map(Math.abs), 0.95),
+      observed: mean(good.map((r) => r.error)),
+      raw: mean(good.map((r) => r.raw)),
+      recovery: recovery(rows, c.outage || c.reverse ? 100 : 0),
+      lost: rows.filter((r) => r.mask).length,
+      rejected: rows.filter((r) => !r.mask && !r.used).length,
+    };
+  }
+  return {
+    DT,
+    N,
+    strategies,
+    base,
+    scenarios,
+    trace,
+    measure,
+    controller,
+    run,
+    metrics,
+    quantile,
+    mean,
+    recovery,
+  };
+})();
+if (typeof module !== "undefined") module.exports = OffsetLab;
+
+const summary=[{"scenario":"symmetric","method":"P","n":50,"bias":26.66345172355059,"p95":26.897903962185964,"p95_q10":26.833128624963447,"p95_q90":27.015160146211823,"observed":26.66320897201189,"raw":26.66320897201189,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"symmetric","method":"PI","n":50,"bias":-0.0038085282594425827,"p95":0.3247624726733356,"p95_q10":0.2578915612744661,"p95_q90":0.3890927088761383,"observed":-0.0004527204550691629,"raw":-0.0004527204550691629,"recovered":50,"recovery":7,"lost":29,"rejected":0},{"scenario":"symmetric","method":"GatePI","n":50,"bias":-0.0038085282594425827,"p95":0.3247624726733356,"p95_q10":0.2578915612744661,"p95_q90":0.3890927088761383,"observed":-0.0004527204550691629,"raw":-0.0004527204550691629,"recovered":50,"recovery":7,"lost":29,"rejected":0},{"scenario":"symmetric","method":"CalPI","n":50,"bias":-0.0038085282594425827,"p95":0.3247624726733356,"p95_q10":0.2578915612744661,"p95_q90":0.3890927088761383,"observed":-0.0004527204550691629,"raw":-0.0004527204550691629,"recovered":50,"recovery":7,"lost":29,"rejected":0},{"scenario":"asymmetric","method":"P","n":50,"bias":6.663451668928749,"p95":6.897902094991416,"p95_q10":6.833127923381358,"p95_q90":7.015161232855039,"observed":26.663209184134267,"raw":26.663209184134267,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"asymmetric","method":"PI","n":50,"bias":-20.003808456700607,"p95":20.262535124085048,"p95_q10":20.18233249124427,"p95_q90":20.357602674864342,"observed":-0.00045274094876932827,"raw":-0.00045274094876932827,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"asymmetric","method":"GatePI","n":50,"bias":-20.003808456700607,"p95":20.262535124085048,"p95_q10":20.18233249124427,"p95_q90":20.357602674864342,"observed":-0.00045274094876932827,"raw":-0.00045274094876932827,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"asymmetric","method":"CalPI","n":50,"bias":-20.003808456700607,"p95":20.262535124085048,"p95_q10":20.18233249124427,"p95_q90":20.357602674864342,"observed":-0.00045274094876932827,"raw":-0.00045274094876932827,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"calibrated","method":"P","n":50,"bias":6.663451668928749,"p95":6.897902094991416,"p95_q10":6.833127923381358,"p95_q90":7.015161232855039,"observed":26.663209184134267,"raw":26.663209184134267,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"calibrated","method":"PI","n":50,"bias":-20.003808456700607,"p95":20.262535124085048,"p95_q10":20.18233249124427,"p95_q90":20.357602674864342,"observed":-0.00045274094876932827,"raw":-0.00045274094876932827,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"calibrated","method":"GatePI","n":50,"bias":-20.003808456700607,"p95":20.262535124085048,"p95_q10":20.18233249124427,"p95_q90":20.357602674864342,"observed":-0.00045274094876932827,"raw":-0.00045274094876932827,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"calibrated","method":"CalPI","n":50,"bias":-0.003808456784903219,"p95":0.3247605272132189,"p95_q10":0.25789032340588575,"p95_q90":0.38909229922825456,"observed":-0.0004527410830140237,"raw":19.999547258916987,"recovered":50,"recovery":7,"lost":29,"rejected":0},{"scenario":"holdover","method":"P","n":50,"bias":39.98626627905256,"p95":40.289695022836625,"p95_q10":40.20722337891329,"p95_q90":40.40691836333952,"observed":39.9921752591226,"raw":39.9921752591226,"recovered":0,"recovery":null,"lost":159.5,"rejected":0},{"scenario":"holdover","method":"PI","n":50,"bias":-0.004434430218583419,"p95":0.40511744249721454,"p95_q10":0.31106960185134913,"p95_q90":0.49907473143049813,"observed":-0.0026502304756531644,"raw":-0.0026502304756531644,"recovered":50,"recovery":13.75,"lost":159.5,"rejected":0},{"scenario":"holdover","method":"GatePI","n":50,"bias":-0.004434430218583419,"p95":0.40511744249721454,"p95_q10":0.31106960185134913,"p95_q90":0.49907473143049813,"observed":-0.0026502304756531644,"raw":-0.0026502304756531644,"recovered":50,"recovery":13.75,"lost":159.5,"rejected":0},{"scenario":"holdover","method":"CalPI","n":50,"bias":-0.004434430218583419,"p95":0.40511744249721454,"p95_q10":0.31106960185134913,"p95_q90":0.49907473143049813,"observed":-0.0026502304756531644,"raw":-0.0026502304756531644,"recovered":50,"recovery":13.75,"lost":159.5,"rejected":0},{"scenario":"congestion","method":"P","n":50,"bias":19.301454932941972,"p95":26.606838892995825,"p95_q10":26.166530664506105,"p95_q90":26.80318579449467,"observed":26.605533408497784,"raw":26.605533408497784,"recovered":0,"recovery":null,"lost":71,"rejected":0},{"scenario":"congestion","method":"PI","n":50,"bias":-7.374390835369079,"p95":24.295945559043616,"p95_q10":18.30051803906529,"p95_q90":33.09305221816832,"observed":0.01045986036756779,"raw":0.01045986036756779,"recovered":46,"recovery":59.25,"lost":71,"rejected":0},{"scenario":"congestion","method":"GatePI","n":50,"bias":-0.008580849782143157,"p95":0.4089265963995647,"p95_q10":0.30985989375374445,"p95_q90":0.5363538558251818,"observed":0.000369059949840022,"raw":0.000369059949840022,"recovered":50,"recovery":9.5,"lost":71,"rejected":59},{"scenario":"congestion","method":"CalPI","n":50,"bias":-0.008580849782143157,"p95":0.4089265963995647,"p95_q10":0.30985989375374445,"p95_q90":0.5363538558251818,"observed":0.000369059949840022,"raw":0.000369059949840022,"recovered":50,"recovery":9.5,"lost":71,"rejected":59},{"scenario":"combined","method":"P","n":50,"bias":12.82544964539979,"p95":20.13550279369069,"p95_q10":19.848162599672285,"p95_q90":20.858582088823642,"observed":40.328759728575875,"raw":40.328759728575875,"recovered":0,"recovery":null,"lost":159.5,"rejected":0},{"scenario":"combined","method":"PI","n":50,"bias":-27.577320963799295,"p95":45.6105344599051,"p95_q10":38.05861467680749,"p95_q90":60.03167391379401,"observed":-0.015497270316580557,"raw":-0.015497270316580557,"recovered":0,"recovery":null,"lost":159.5,"rejected":0},{"scenario":"combined","method":"GatePI","n":50,"bias":-19.996418259103812,"p95":20.369365995861337,"p95_q10":20.26197940899951,"p95_q90":20.511399485512413,"observed":-0.004580009436058636,"raw":-0.004580009436058636,"recovered":0,"recovery":null,"lost":159.5,"rejected":46.5},{"scenario":"combined","method":"CalPI","n":50,"bias":0.0035821781725662947,"p95":0.4701878236818403,"p95_q10":0.3640807596963171,"p95_q90":0.6238862505949945,"observed":-0.004577774771589886,"raw":19.99542222522841,"recovered":50,"recovery":12.5,"lost":159.5,"rejected":46.5},{"scenario":"reroute","method":"P","n":50,"bias":46.66345177707395,"p95":46.8979058323627,"p95_q10":46.8331293147789,"p95_q90":47.01515905521617,"observed":26.66320875940966,"raw":26.66320875940966,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"reroute","method":"PI","n":50,"bias":19.99619484755097,"p95":20.256805634869075,"p95_q10":20.189258665999116,"p95_q90":20.36144393788686,"observed":-0.00044903962352501475,"raw":-0.00044903962352501475,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"reroute","method":"GatePI","n":50,"bias":19.99619484755097,"p95":20.256805634869075,"p95_q10":20.189258665999116,"p95_q90":20.36144393788686,"observed":-0.00044903962352501475,"raw":-0.00044903962352501475,"recovered":0,"recovery":null,"lost":29,"rejected":0},{"scenario":"reroute","method":"CalPI","n":50,"bias":39.99619484793307,"p95":40.25680563406514,"p95_q10":40.18925866513226,"p95_q90":40.36144394655058,"observed":-0.0004490397577697102,"raw":19.99955096024223,"recovered":0,"recovery":null,"lost":29,"rejected":0}];
+const $ = (id) => document.getElementById(id),
+  M = OffsetLab;
+const names = {
+  symmetric: "对称链路",
+  asymmetric: "固定不对称",
+  calibrated: "外部校准",
+  holdover: "断链与漂移",
+  congestion: "单向排队",
+  combined: "复合扰动",
+  reroute: "路径切换",
+};
+const methods = {
+  P: "比例 P",
+  PI: "普通 PI",
+  GatePI: "门控 PI",
+  CalPI: "校准 PI",
+};
+const specs = [
+  ["delta", "正反向时延差", -100, 100, 2, "μs"],
+  ["calibration", "外部校准值", -100, 100, 2, "μs"],
+  ["drift", "从钟漂移", -30, 30, 1, "ppm"],
+  ["jitter", "单向抖动幅度", 0, 8, 0.5, "μs"],
+  ["loss", "单报文丢包率", 0, 45, 1, "%"],
+  ["queue", "正向排队概率", 0, 35, 1, "%"],
+];
+const fmt = (v, n = 3) => (v == null ? "—" : v.toFixed(n));
+const opts = (o) =>
+  Object.entries(o)
+    .map(([k, v]) => '<option value="' + k + '">' + v + "</option>")
+    .join("");
+$("method").innerHTML = opts(methods);
+$("scenario").innerHTML = opts(names);
+let key = "calibrated",
+  c,
+  rows,
+  series;
+for (const [id, name] of Object.entries(names)) {
+  const b = document.createElement("button");
+  b.id = "opt-" + id;
+  b.textContent = name;
+  b.onclick = () => preset(id);
+  $("presets").append(b);
+}
+for (const [id, name, min, max, step, u] of specs) {
+  $("inputs").insertAdjacentHTML(
+    "beforeend",
+    "<label>" +
+      name +
+      '<output id="o' +
+      id +
+      '"></output><input type="range" id="' +
+      id +
+      '" min="' +
+      min +
+      '" max="' +
+      max +
+      '" step="' +
+      step +
+      '"></label>',
+  );
+}
+function preset(k) {
+  key = k;
+  const x = M.scenarios[k];
+  for (const [id, , , , , u] of specs)
+    $(id).value = x[id] * (u === "%" ? 100 : 1);
+  for (const id of ["outage", "reverse"]) $(id).checked = x[id];
+  $("seed").value = 101;
+  $("zoom").checked = false;
+  $("method").value =
+    {
+      calibrated: "PI",
+      congestion: "GatePI",
+      combined: "CalPI",
+      reroute: "CalPI",
+    }[k] || "PI";
+  $("scenario").value = k;
+  benchmark();
+  refresh();
+}
+function tab(headers, body) {
+  return (
+    "<table><thead><tr>" +
+    headers.map((h) => "<th>" + h + "</th>").join("") +
+    "</tr></thead><tbody>" +
+    body
+      .map(
+        (r) =>
+          '<tr class="' +
+          (r[0] === methods[$("method").value] ? "chosen" : "") +
+          '">' +
+          r.map((x) => "<td>" + x + "</td>").join("") +
+          "</tr>",
+      )
+      .join("") +
+    "</tbody></table>"
+  );
+}
+function benchmark() {
+  const data = summary.filter((x) => x.scenario === $("scenario").value);
+  $("bench").innerHTML = tab(
+    [
+      "策略",
+      "稳态偏差 μs",
+      "P95 μs",
+      "P95 跨轮范围 μs",
+      "达标轮数",
+      "恢复时间 s",
+    ],
+    data.map((x) => [
+      methods[x.method],
+      fmt(x.bias),
+      fmt(x.p95),
+      fmt(x.p95_q10) + " – " + fmt(x.p95_q90),
+      x.recovered + "/50",
+      fmt(x.recovery, 2),
+    ]),
+  );
+}
+function refresh() {
+  c = { ...M.base };
+  for (const [id, , , , , u] of specs) {
+    c[id] = +$(id).value / (u === "%" ? 100 : 1);
+    $("o" + id).textContent = $(id).value + " " + u;
+  }
+  for (const id of ["outage", "reverse"]) c[id] = $(id).checked;
+  for (const k of Object.keys(names))
+    $("opt-" + k).classList.toggle(
+      "on",
+      k === key && Object.keys(c).every((v) => c[v] === M.scenarios[k][v]),
+    );
+  const seed = Math.max(1, Math.min(999999, Math.trunc(+$("seed").value || 1)));
+  const path = M.trace(c, seed),
+    alg = $("method").value,
+    table = [];
+  for (const method of M.strategies) {
+    const data = M.run(c, path, method),
+      x = M.metrics(c, data);
+    table.push([
+      methods[method],
+      fmt(x.bias),
+      fmt(x.p95),
+      fmt(x.observed),
+      fmt(x.recovery, 1),
+      x.lost,
+      x.rejected,
+    ]);
+    if (alg !== method) continue;
+    rows = data;
+    $("metrics").innerHTML = [
+      ["真实偏差均值", x.bias],
+      ["采纳读数均值", x.observed],
+      ["绝对误差 P95", x.p95],
+    ]
+      .map(
+        ([s, v]) =>
+          "<div><small>" + s + "</small><b>" + fmt(v, 2) + "</b></div>",
+      )
+      .join("");
+    const d = c.delta * (c.reverse ? -1 : 1),
+      cal = alg === "CalPI" ? c.calibration : 0;
+    $("insight").textContent =
+      "固定时延差为 " +
+      d +
+      " μs，当前策略扣除 " +
+      cal / 2 +
+      " μs。" +
+      (alg === "P"
+        ? "比例控制还需要保留读数来抵消频差。"
+        : "若无排队，PI 的理论稳态偏差为 " + (cal - d) / 2 + " μs。") +
+      " 本轮 " +
+      x.lost +
+      " 次交换不完整，" +
+      x.rejected +
+      " 次被门控拒绝。";
+  }
+  $("live").innerHTML = tab(
+    [
+      "策略",
+      "稳态偏差 μs",
+      "P95 μs",
+      "采纳读数 μs",
+      "恢复时间 s",
+      "丢失交换",
+      "剔除样本",
+    ],
+    table,
+  );
+  document.querySelectorAll("#live tbody tr").forEach((el, i) => {
+    el.style.cursor = "pointer";
+    el.onclick = () => {
+      $("method").value = M.strategies[i];
+      refresh();
+    };
+  });
+  benchmark();
+  draw();
+}
+let left, start, span;
+function inspect(r) {
+  $("probe").textContent =
+    fmt(r.t, 1) +
+    " s　真值 " +
+    fmt(r.truth) +
+    "　读数 " +
+    fmt(r.error) +
+    "　调频 " +
+    fmt(r.trim, 2) +
+    " ppm　" +
+    (r.mask ? "报文丢失" : r.used ? "已采纳" : "门控剔除");
+}
+function draw() {
+  const chart = $("chart"),
+    w = Math.max(300, Math.round(chart.getBoundingClientRect().width)),
+    h = 268;
+  left = 46;
+  span = w - left - 12;
+  start = $("zoom").checked ? 180 : 0;
+  const alg = $("method").value;
+  series = rows
+    .filter((r) => r.t >= start)
+    .map((r) => ({
+      ...r,
+      eq:
+        ((alg === "CalPI" ? c.calibration : 0) -
+          c.delta * (c.reverse && r.t >= 100 ? -1 : 1)) /
+          2 +
+        (alg === "P" ? r.drift / 0.45 : 0),
+    }));
+  const vals = series
+    .flatMap((r) => [r.truth, r.error, r.eq])
+    .filter((v) => v != null);
+  let lo = Math.min(...vals),
+    hi = Math.max(...vals);
+  const pad = Math.max(0.25, (hi - lo) * 0.1);
+  lo -= pad;
+  hi += pad;
+  const X = (t) => left + (span * (t - start)) / (240 - start),
+    Y = (v) => 12 + ((hi - v) * 222) / (hi - lo);
+  let s = "";
+  if (!start && c.outage)
+    s +=
+      '<rect x="' +
+      X(80) +
+      '" y="12" width="' +
+      (X(100) - X(80)) +
+      '" height="222" fill="#f9e8ce"/>';
+  if (!start && c.reverse)
+    s +=
+      '<path d="M' +
+      X(100) +
+      ' 12v222" stroke="#8c94a4" stroke-dasharray="4 4"/>';
+  for (let i = 0; i <= 4; i++) {
+    let v = lo + (i * (hi - lo)) / 4,
+      y = Y(v);
+    s +=
+      '<path d="M46 ' +
+      y +
+      "H" +
+      (w - 12) +
+      '" stroke="#dce3ed"/><text x="40" y="' +
+      (y + 4) +
+      '" text-anchor="end">' +
+      fmt(v, hi - lo < 6 ? 2 : 1) +
+      "</text>";
+    const t = start + (i * (240 - start)) / 4;
+    s +=
+      '<text x="' +
+      X(t) +
+      '" y="256" text-anchor="' +
+      (i === 4 ? "end" : "middle") +
+      '">' +
+      t +
+      (i === 4 ? " s" : "") +
+      "</text>";
+  }
+  for (const [field, color] of [
+    ["eq", "#354db7"],
+    ["truth", "#c64c26"],
+    ["error", "#00796a"],
+  ]) {
+    let prev = false,
+      path = "";
+    for (const r of series) {
+      if (r[field] === null) {
+        prev = false;
+        continue;
+      }
+      path +=
+        (prev ? "L" : "M") + X(r.t).toFixed(2) + " " + Y(r[field]).toFixed(2);
+      prev = true;
+    }
+    s +=
+      '<path fill="none" stroke="' +
+      color +
+      '" stroke-width="' +
+      (field === "truth" ? 2.3 : 1.6) +
+      '" ' +
+      (field === "eq" ? 'stroke-dasharray="6 4"' : "") +
+      ' d="' +
+      path +
+      '"/>';
+  }
+  chart.setAttribute("viewBox", "0 0 " + w + " " + h);
+  chart.innerHTML =
+    '<g font-size="11" fill="#516781">' +
+    s +
+    '<path id="cross" stroke="#8996a5" stroke-dasharray="3 3"/></g>';
+  inspect(series.at(-1));
+}
+$("chart").onpointermove = (e) => {
+  const a = e.clientX - $("chart").getBoundingClientRect().left;
+  const idx = Math.min(
+    series.length - 1,
+    Math.max(0, Math.round(((a - left) / span) * series.length)),
+  );
+  $("cross").setAttribute(
+    "d",
+    "M" + (left + (idx * span) / series.length) + " 12V234",
+  );
+  inspect(series[idx]);
+};
+$("method").onchange = refresh;
+$("scenario").onchange = benchmark;
+$("res").onclick = () => preset(key);
+document
+  .querySelectorAll("aside input")
+  .forEach((el) => (el.oninput = refresh));
+$("export").onclick = () => {
+  const data = rows.map((r) => ({
+    ...r,
+    method: $("method").value,
+    calibration: c.calibration,
+  }));
+  const text = [
+    Object.keys(data[0]).join(","),
+    ...data.map((x) => Object.values(x).join(",")),
+  ].join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  link.download = "offsetlab-" + $("method").value + ".csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+window.addEventListener("resize", draw);
+preset(key);
+
+</script></html>
